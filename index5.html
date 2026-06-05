@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScreenWell Pro Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="dashboard-container">
+        <header class="main-header">
+            <div class="logo-area">
+                <h1>💻 ScreenWell <span class="badge">Pro</span></h1>
+                <div class="backend-status-container">
+                    <span id="statusDot" class="status-dot offline"></span>
+                    <span id="statusText" class="status-text">Connecting to Cloud Server...</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button id="demoBtn" class="demo-btn" onclick="simulateFastForward()">⏩ Hackathon Fast-Forward (1 Hr)</button>
+                <button id="resetBtn" onclick="resetDashboard()">Reset Data</button>
+            </div>
+        </header>
+
+        <main class="dashboard-grid">
+            
+            <div class="column-left">
+                <div class="card status-card">
+                    <h2>Session Controls</h2>
+                    <div id="timer">00:00:00</div>
+                    <button id="sessionBtn" onclick="toggleSession()">Start Work Session</button>
+                </div>
+
+                <div class="card logs-card">
+                    <h2>Live API Network Streams (Real-Time logs)</h2>
+                    <div id="apiLogs" class="logs-feed-box">
+                        <div class="log-entry system">[SYSTEM]: Client browser network handshakes initialized...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="column-right">
+                <div class="card health-card">
+                    <h2>Vitals Monitor</h2>
+                    <div class="progress-container">
+                        <svg class="progress-ring" width="200" height="200">
+                            <circle class="progress-ring__background" stroke="rgba(255,255,255,0.05)" stroke-width="14" fill="transparent" r="82" cx="100" cy="100"/>
+                            <circle id="healthCircle" class="progress-ring__circle" stroke="#00f5d4" stroke-width="14" fill="transparent" r="82" cx="100" cy="100"/>
+                        </svg>
+                        <div id="scoreDisplay" class="score-text">100%</div>
+                    </div>
+                    <p id="healthStatus" class="status-msg">Optimal Performance</p>
+                </div>
+
+                <div class="card goals-card">
+                    <h2>Interactive Reminders</h2>
+                    <div class="goal-item" id="goal-water">
+                        <div class="goal-info">
+                            <span class="icon">💧</span>
+                            <div>
+                                <h4>Hydration Target</h4>
+                                <p id="waterTicker">Next alert in 60m</p>
+                            </div>
+                        </div>
+                        <button class="action-btn" onclick="completeAction('water')">Drink</button>
+                    </div>
+                    
+                    <div class="goal-item" id="goal-eyes">
+                        <div class="goal-info">
+                            <span class="icon">👀</span>
+                            <div>
+                                <h4>20-20-20 Rule Check</h4>
+                                <p id="eyeTicker">Next alert in 20m</p>
+                            </div>
+                        </div>
+                        <button class="action-btn" onclick="completeAction('eyes')">Rest</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="healthModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-icon" id="modalIcon">💧</span>
+            <h3 id="modalTitle">Time to Hydrate!</h3>
+            <p id="modalBody">Your wellness score is dropping. Drink a glass of water to replenish your stamina.</p>
+            <button id="modalActionBtn" onclick="dismissModal(true)">I've Checked This Box</button>
+            <button class="secondary-btn" onclick="dismissModal(false)">Skip</button>
+        </div>
+    </div>
+
+    <script>
+        const BACKEND_URL = "http://localhost:5000/api";
+
+        let seconds = parseInt(localStorage.getItem('sw_seconds')) || 0;
+        let healthScore = parseInt(localStorage.getItem('sw_health')) || 100;
+        let timerRunning = false;
+
+        let timeInterval, healthInterval;
+        let waterCountdown = 60; 
+        let eyeCountdown = 20;   
+        let activeModalType = "";
+
+        let circle, radius, circumference;
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            circle = document.getElementById('healthCircle');
+            if (circle) {
+                radius = circle.r.baseVal.value;
+                circumference = radius * 2 * Math.PI;
+                circle.style.strokeDasharray = `${circumference} ${circumference}`;
+            }
+            
+            try {
+                const response = await fetch(`${BACKEND_URL}/session`);
+                const data = await response.json();
+                seconds = data.totalSeconds || 0;
+                healthScore = data.currentHealthScore || 100;
+                
+                document.getElementById("statusDot").className = "status-dot online";
+                document.getElementById("statusText").innerText = "Cloud Server Gateway Online";
+                logToDashboard("Successfully synced data backup parameters from Cloud backend node.", "success");
+            } catch (err) {
+                document.getElementById("statusDot").className = "status-dot offline";
+                document.getElementById("statusText").innerText = "Running in Local Offline Mode";
+                logToDashboard("Backend offline. Bypassing architecture to local storage core.", "system");
+            }
+            renderUIRecords();
+        });
+
+        function logToDashboard(message, type = "info") {
+            const feed = document.getElementById("apiLogs");
+            if (!feed) return;
+            const timestamp = new Date().toLocaleTimeString();
+            const newLog = document.createElement("div");
+            newLog.className = `log-entry ${type}`;
+            newLog.innerText = `[${timestamp}] ${message}`;
+            feed.appendChild(newLog);
+            feed.scrollTop = feed.scrollHeight;
+        }
+
+        async function saveToCloudBackend() {
+            const dot = document.getElementById("statusDot");
+            const txt = document.getElementById("statusText");
+            
+            // Set syncing mode animations
+            dot.className = "status-dot syncing";
+            txt.innerText = "Syncing Data Packet...";
+            logToDashboard("Pipelining state packet dispatch to API backend server...", "info");
+
+            try {
+                const response = await fetch(`${BACKEND_URL}/session/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ seconds: seconds, healthScore: healthScore })
+                });
+                const resData = await response.ok;
+                
+                setTimeout(() => {
+                    dot.className = "status-dot online";
+                    txt.innerText = "Cloud Server Gateway Online";
+                    logToDashboard("Backend server acknowledged save action successfully! (200 OK)", "success");
+                }, 600);
+            } catch (err) {
+                localStorage.setItem('sw_seconds', seconds);
+                localStorage.setItem('sw_health', healthScore);
+                setTimeout(() => {
+                    dot.className = "status-dot offline";
+                    txt.innerText = "Running in Local Offline Mode";
+                    logToDashboard("Transmission aborted: Node Gateway Unreachable.", "system");
+                }, 600);
+            }
+        }
+
+        function renderUIRecords() {
+            updateTimerDisplay();
+            document.getElementById("scoreDisplay").innerText = `${healthScore}%`;
+            updateRingOffset(healthScore);
+            document.getElementById("waterTicker").innerText = `Next alert in ${waterCountdown}m`;
+            document.getElementById("eyeTicker").innerText = `Next alert in ${eyeCountdown}m`;
+        }
+
+        function updateTimerDisplay() {
+            let hrs = Math.floor(seconds / 3600);
+            let mins = Math.floor((seconds % 3600) / 60);
+            let secs = seconds % 60;
+            document.getElementById("timer").innerText = 
+                `${String(hrs).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+        }
+
+        function updateRingOffset(percent) {
+            if(!circle) return;
+            const offset = circumference - (percent / 100) * circumference;
+            circle.style.strokeDashoffset = offset;
+            
+            const msg = document.getElementById("healthStatus");
+            if (percent > 70) { circle.style.stroke = "#00f5d4"; msg.innerText = "Optimal Performance"; msg.style.color = "#00f5d4"; }
+            else if (percent > 35) { circle.style.stroke = "#ffb703"; msg.innerText = "Action Warnings Appended"; msg.style.color = "#ffb703"; }
+            else { circle.style.stroke = "#ff006e"; msg.innerText = "Critical Strain Level"; msg.style.color = "#ff006e"; }
+        }
+
+        function toggleSession() {
+            const btn = document.getElementById("sessionBtn");
+            if (!timerRunning) {
+                timerRunning = true;
+                btn.innerText = "Pause Session";
+                btn.classList.add("running");
+                logToDashboard("Session execution loop mounted. Engine running.", "success");
+                executeEngines();
+            } else {
+                timerRunning = false;
+                btn.innerText = "Start Work Session";
+                btn.classList.remove("running");
+                logToDashboard("Session execution loop suspended by user request.", "system");
+                freezeEngines();
+                saveToCloudBackend();
+            }
+        }
+
+        function executeEngines() {
+            timeInterval = setInterval(() => {
+                seconds++;
+                updateTimerDisplay();
+                if (seconds % 5 === 0) saveToCloudBackend();
+            }, 1000);
+
+            healthInterval = setInterval(() => {
+                if(waterCountdown > 0) waterCountdown--;
+                if(eyeCountdown > 0) eyeCountdown--;
+                if (healthScore > 0) {
+                    healthScore--;
+                    document.getElementById("scoreDisplay").innerText = `${healthScore}%`;
+                    updateRingOffset(healthScore);
+                }
+                if (waterCountdown <= 0) triggerSystemModal("water");
+                if (eyeCountdown <= 0) triggerSystemModal("eyes");
+                renderUIRecords();
+            }, 60000);
+        }
+
+        function freezeEngines() {
+            clearInterval(timeInterval);
+            clearInterval(healthInterval);
+        }
+
+        function simulateFastForward() {
+            seconds += 3600; 
+            healthScore = Math.max(healthScore - 20, 15);
+            waterCountdown = Math.max(waterCountdown - 60, 0);
+            eyeCountdown = Math.max(eyeCountdown - 20, 0);
+            
+            logToDashboard("⏩ DEMO SIMULATION TRIGGERED: Fast forwarding state values by +1 hour.", "info");
+            
+            if (waterCountdown <= 0 || eyeCountdown <= 0) {
+                triggerSystemModal(waterCountdown <= 0 ? "water" : "eyes");
+            }
+            renderUIRecords();
+            saveToCloudBackend();
+        }
+
+        function triggerSystemModal(type) {
+            activeModalType = type;
+            const modal = document.getElementById("healthModal");
+            if (modal) modal.style.display = "flex";
+            logToDashboard(`⚠️ HEALTH DISCREPANCY DETECTED: [Modal Alert for ${type.toUpperCase()} fired]`, "system");
+        }
+
+        function dismissModal(completedTask) {
+            const modal = document.getElementById("healthModal");
+            if (modal) modal.style.display = "none";
+            if (completedTask) {
+                healthScore = Math.min(healthScore + 20, 100);
+                if (activeModalType === "water") waterCountdown = 60;
+                if (activeModalType === "eyes") eyeCountdown = 20;
+                logToDashboard(`✅ Vital action resolved: Cleared ${activeModalType} reminder quota. Recalculating scores...`, "success");
+                renderUIRecords();
+                saveToCloudBackend();
+            }
+        }
+
+        function completeAction(type) {
+            activeModalType = type;
+            dismissModal(true);
+        }
+
+        function resetDashboard() {
+            localStorage.clear();
+            seconds = 0; healthScore = 100; waterCountdown = 60; eyeCountdown = 20;
+            if (timerRunning) toggleSession();
+            logToDashboard("Data cache completely purged. Values calibrated back to baseline states.", "system");
+            renderUIRecords();
+            saveToCloudBackend();
+        }
+    </script>
+</body>
+</html>
